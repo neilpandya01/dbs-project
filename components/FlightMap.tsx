@@ -208,7 +208,10 @@ export function FlightMap({ routes, planes = [], selectedPlane, onSelectPlane, a
         pm.from = pm.to = pm.cur = pos;
         pm.marker.setLngLat(pos);
       }
-      pm.node.className = "plane-marker" + (p.id === selectedPlane ? " selected" : "");
+      // toggle our classes only: assigning className would wipe MapLibre's own "maplibregl-marker" class (which positions the
+      // marker at its coordinate), and with two or more planes on the map they would stack 46px apart instead
+      pm.node.classList.add("plane-marker");
+      pm.node.classList.toggle("selected", p.id === selectedPlane);
       pm.node.setAttribute("aria-label", `${p.name} in flight, heading ${Math.round(heading)} degrees`);
     }
     for (const [id, pm] of planeMarkers.current) if (!keep.has(id)) { pm.marker.remove(); planeMarkers.current.delete(id); }
