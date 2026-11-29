@@ -31,6 +31,8 @@ export function FlyingSoon({ trips, editable }: { trips: Trip[]; now?: Date; edi
           key={t[0].id}
           trip={t}
           editable={editable}
+          // a friend's flight can't be edited: if it can be tracked right now, tapping it goes straight to the map; otherwise it isn't tappable
+          href={(l) => (!editable && phaseOf(l)?.phase ? `/map?flight=${l.id}` : undefined)}
           badge={(l) => {
             const live = phaseOf(l);
             if (live?.phase) return <span className="badge good">{phaseLabel(live.phase, live.p)}</span>;
