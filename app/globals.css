@@ -924,3 +924,5 @@ img { max-width: 100%; }
 .airline-logo.badge-fallback { background: var(--surface-2); color: var(--muted); font-weight: 700; letter-spacing: .02em; }
 .input.has-logo { padding-right: 66px; }
 .combo-logo { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: grid; pointer-events: none; }
+
+.btn.live-go { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }

@@ -7,6 +7,7 @@ import { AIRPORTS, airlineFor, type Flight } from "@/lib/core";
 import { canonicalAirline, matchAirline } from "@/lib/airlines";
 import { describeFlight, overlappingFlight } from "@/lib/overlap";
 import { AirlinePicker } from "./AirlinePicker";
+import { FlightLiveStatus } from "./FlightLiveStatus";
 import { fetchLookupStatus, formatFlightNumber, lookupFlight, lookupFlightNumber } from "@/lib/flightLookup";
 import { AircraftPicker } from "./AircraftPicker";
 import { canonicalAircraft } from "@/lib/aircraft";
@@ -262,6 +263,7 @@ export function FlightForm({
       }
     >
       <form className="form" onSubmit={submit} noValidate>
+        {editing && flight && <FlightLiveStatus flight={flight} onClose={onClose} />}
         {!editing && <button type="button" className="link-btn" onClick={() => setStep("lookup")}>← Look up a different flight</button>}
         {hint && <p className="form-hint found">{hint}</p>}
 
