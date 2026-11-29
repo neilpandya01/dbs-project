@@ -121,7 +121,7 @@ The weight sits on three areas:
   per-person daily limit and a cap that stops before the free monthly allowance runs out. *Live check* asks adsb.fi
   whether your friends' planes are in the air when you open the Map. *Account deletion* is triggered by Clerk and erases
   that person's data and photos.
-- **Live tracking:** the scheduled worker polls adsb.fi for friends' flights while anyone has the Map open, saves each
+- **Live tracking:** the scheduled worker polls adsb.fi for friends' flights, and for your own current flight, while anyone has the Map open, saves each
   position, and Supabase pushes it to open maps. (Timing rules are under Limitations.)
 - **Maps and search:** MapLibre with free OpenFreeMap tiles; Open-Meteo for city search; about 4,000 airports in our own
   table.
@@ -159,10 +159,16 @@ and turning off username changes in the sign-in service's settings.
 ## Limitations
 
 **Live tracking**
-- It only follows **friends'** flights, and **only while someone has the Map open**. Nothing is tracked in the
-  background. This keeps it inside the free data limits.
+- It follows **friends'** flights and **your own current flight** (one at a time: the one in the air, otherwise the one
+  closest to now), and **only while someone has the Map open**. Nothing is tracked in the background. This keeps it
+  inside the free data limits.
+- If your flight is scheduled around now but no position is found, the Map claims nothing (it may be delayed, landed
+  early, or not broadcasting): the flight stays under "Flying soon" with no status. Only if live tracking itself is
+  down does the Map say so. A plane is never placed from the schedule alone.
 - A flight is followed from **30 minutes before departure until 2 hours after its scheduled arrival**. A flight
-  delayed beyond that is no longer followed.
+  delayed beyond that is no longer followed. The flight stays under "Flying soon" for those same 2 hours, then moves to
+  previous flights. After its scheduled arrival, with no live position, it shows a plain "Past scheduled arrival" badge,
+  since we can't tell whether it landed, is early, or is still flying.
 - Data comes from a free volunteer network of plane receivers (adsb.fi), so coverage isn't perfect, especially at the
   gate or in remote areas. A plane not heard from for 2 minutes disappears from the map instead of showing a guess.
 - A flight can only be found with a **registration (tail number)** or a **recognised airline and flight number**.
@@ -174,6 +180,10 @@ and turning off username changes in the sign-in service's settings.
   outside data source, so v2 keeps it simple and puts you in control.*
 - Flight lookup uses a free service with a daily allowance. When it's used up, you can still add flights by hand;
   typed-in flights have approximate times.
+- **You can only be on one flight at a time.** Adding or editing a flight that overlaps another of yours is refused, with
+  the clashing flight named. Times are compared as real moments, so time zones are handled: exact for looked-up flights,
+  and for typed-in flights the zone is estimated from the airport's longitude, so only an overlap of more than an hour is
+  refused. Flights with no departure time, and cancelled flights, can't clash. This is checked in the app, not by the database.
 - The airport list has about 4,000 airports, so very small airfields may be missing.
 - Usernames can't be changed after sign-up.
 

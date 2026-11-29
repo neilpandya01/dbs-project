@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { FlightMap } from "@/components/FlightMapLazy";
 import type { MapAirport, MapPlane, MapRoute } from "@/components/FlightMap";
@@ -75,28 +75,31 @@ function progressOf(f: Flight, p: LivePos) {
 /** The same two airports in either direction count as one route. */
 const pairKey = (a: string, b: string) => [a, b].sort().join("-");
 
-function buildItems(myFlights: Flight[], friendLive: LiveEntry[], me: { name: string; color: string; photo: string | null }, shared: Map<string, string[]>): Item[] {
+function buildItems(myFlights: Flight[], friendLive: LiveEntry[], myLive: LiveEntry | null, me: { name: string; color: string; photo: string | null }, shared: Map<string, string[]>): Item[] {
+  /** A plane that is on its way right now (a friend's, or your own). */
+  const liveItem = (l: LiveEntry, mine: boolean): Item => ({
+    id: l.flight.id,
+    kind: mine ? "mine" : "friend",
+    title: `${l.flight.from} → ${l.flight.to}`,
+    sub: [l.flight.number, l.flight.aircraft].filter(Boolean).join(" · ") || phaseLabel(l.phase, l.real),
+    number: l.flight.number ?? `${l.flight.from}–${l.flight.to}`,
+    from: l.flight.from,
+    to: l.flight.to,
+    color: mine ? MINE_COLOR : l.color,
+    owner: mine ? "You" : l.name,
+    photo: mine ? me.photo : l.photo,
+    face: mine ? me : { name: l.name, color: l.color, photo: l.photo },
+    sharedWith: [],
+    live: { progress: l.progress, lands: toLeg(l.flight).arrText, real: l.real, phase: l.phase },
+    miles: Math.round(flightMiles(l.flight)),
+    hours: flightHours(l.flight),
+    airline: l.flight.airline,
+    aircraft: l.flight.aircraft,
+    search: searchText(l.flight, mine ? "" : `${l.name} ${l.username}`),
+  });
   return [
-    ...friendLive.map<Item>((l) => ({
-      id: l.flight.id,
-      kind: "friend",
-      title: `${l.flight.from} → ${l.flight.to}`,
-      sub: [l.flight.number, l.flight.aircraft].filter(Boolean).join(" · ") || phaseLabel(l.phase, l.real),
-      number: l.flight.number ?? `${l.flight.from}–${l.flight.to}`,
-      from: l.flight.from,
-      to: l.flight.to,
-      color: l.color,
-      owner: l.name,
-      photo: l.photo,
-      face: { name: l.name, color: l.color, photo: l.photo },
-      sharedWith: [],
-      live: { progress: l.progress, lands: toLeg(l.flight).arrText, real: l.real, phase: l.phase },
-      miles: Math.round(flightMiles(l.flight)),
-      hours: flightHours(l.flight),
-      airline: l.flight.airline,
-      aircraft: l.flight.aircraft,
-      search: searchText(l.flight, `${l.name} ${l.username}`),
-    })),
+    ...(myLive ? [liveItem(myLive, true)] : []),
+    ...friendLive.map((l) => liveItem(l, false)),
     ...[...myFlights]
       .sort((a, b) => b.date.localeCompare(a.date))
       .map<Item>((f) => ({
@@ -128,8 +131,20 @@ export function MapView() {
   const now = useNow() ?? new Date();
   const { positions: real, down: trackingDown } = useLivePositions(true); // also tells the tracker you're watching, so it follows these flights
   // the map is your history: only flights that have landed
-  const myFlights = useMemo(() => flights.filter((f) => isPast(f, now)), [flights, now]);
   const tick = useNow(5000) ?? new Date(); // re-checks every few seconds which positions have gone stale
+  // Your own flight, while you are on it: shown from its real position, one at a time (the one in the air wins). It is
+  // taken out of the history below, so it never appears twice.
+  const myLive = useMemo<LiveEntry | null>(() => {
+    const found: LiveEntry[] = [];
+    for (const flight of flights) {
+      const p = real[flight.id];
+      if (!p || !AIRPORTS[flight.from] || !AIRPORTS[flight.to]) continue;
+      const phase = livePhase(p, AIRPORTS[flight.from].lngLat, AIRPORTS[flight.to].lngLat, tick.getTime());
+      if (phase) found.push({ name: profile.name, username: profile.username, color: MINE_COLOR, photo: profile.photo, flight, phase, progress: phase === "airborne" ? progressOf(flight, p) : 0, real: p });
+    }
+    return found.find((l) => l.phase === "airborne") ?? found[0] ?? null;
+  }, [flights, real, tick, profile.name, profile.username, profile.photo]);
+  const myFlights = useMemo(() => flights.filter((f) => isPast(f, now) && f.id !== myLive?.flight.id), [flights, now, myLive]);
   // Friends shown on the map: only where the tracker has a fresh, real position, and it makes sense for the stage:
   // at the departure airport, in flight, or at the arrival airport. A plane that went off radar is simply not shown,
   // and nothing is ever estimated from the schedule (that would show a delayed or cancelled flight as flying).
@@ -165,7 +180,7 @@ export function MapView() {
     }
     return m;
   }, [myFlights, friends, flightsOf, now]);
-  const ITEMS = useMemo(() => buildItems(myFlights, friendLive, { name: profile.name, color: profile.color, photo: profile.photo }, shared), [myFlights, friendLive, profile.name, profile.color, profile.photo, shared]);
+  const ITEMS = useMemo(() => buildItems(myFlights, friendLive, myLive, { name: profile.name, color: profile.color, photo: profile.photo }, shared), [myFlights, friendLive, myLive, profile.name, profile.color, profile.photo, shared]);
   const [mode, setMode] = useState<Mode>("all");
   const [query, setQuery] = useState("");
   const [selected, setSelectedRaw] = useState<string | null>(null);
@@ -176,6 +191,19 @@ export function MapView() {
     setSelectedRaw(id);
     if (id) { setOpen(false); setAirport(null); } // phones: tuck the list away to show the flight
   };
+  // Arriving from a "Flying soon" card (/map?flight=<id>): once that live flight is on the map, highlight it and pull it up.
+  // The positions load a moment after the page, so wait for the flight to appear (and drop the link so a refresh doesn't redo it).
+  const wanted = useRef<string | null>(null);
+  useEffect(() => { wanted.current = new URLSearchParams(window.location.search).get("flight"); }, []);
+  useEffect(() => {
+    const id = wanted.current;
+    if (!id || !ITEMS.some((i) => i.id === id)) return;
+    wanted.current = null;
+    setMode("all");
+    setSelected(id);
+    window.history.replaceState(null, "", window.location.pathname);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ITEMS]);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return ITEMS.filter((i) => {
@@ -196,7 +224,7 @@ export function MapView() {
     for (const i of visible) {
       if (i.kind === "friend" && i.id !== selected && mineOnScreen.has(pairKey(i.from, i.to))) continue;
       if (i.live?.phase === "arrival") continue; // at the arrival airport the flight is over: no route
-      if (i.kind === "mine") {
+      if (i.kind === "mine" && !i.live) {
         const k = pairKey(i.from, i.to);
         if (seen.has(k)) continue; // flying ORD-LAX five times is still one line
         seen.add(k);
@@ -205,9 +233,9 @@ export function MapView() {
         // a friend's dotted "where it's headed" line only shows once you tap that flight; otherwise their orange lines
         // would run alongside your own blue routes. A plane still at its departure airport has no solid line at all.
         const isSel = i.id === selected;
-        if (i.live?.phase === "departure" && !isSel) continue;
+        if (i.live?.phase === "departure" && !isSel && i.kind === "friend") continue;
         out.push({
-          hideAhead: !isSel,
+          hideAhead: i.kind === "friend" && !isSel, // your own flight always shows where it is headed
           id: i.id, from: i.from, to: i.to, color: i.color, highlight: isSel,
           // in flight: solid to the plane, dotted onward. On the ground at the departure airport: only the dotted line
           // onward from where the plane is (it hasn't gone anywhere yet). Nothing at all once it has arrived.
@@ -262,6 +290,11 @@ export function MapView() {
   const sel = ITEMS.find((i) => i.id === selected);
   // a friend may be flying right now by schedule, but we can't show where the plane is
   const noLivePositions = trackingDown && scheduledButUnseen;
+  // Your own flight is scheduled around now but there is no fresh position. That is ambiguous (it may be delayed on the ground,
+  // may already have landed early, or may not be broadcasting), so with the tracker working nothing is claimed: the flight just
+  // stays in "Flying soon" with no status, and no plane is drawn. Only when live tracking itself is down does the map say so.
+  const myScheduled = useMemo(() => liveFlight(flights.filter((f) => f.status !== "cancelled" && AIRPORTS[f.from] && AIRPORTS[f.to]), now), [flights, now]);
+  const ownUnseen = trackingDown && myScheduled && !myLive ? `${myScheduled.flight.number ?? "Your flight"} · ${myScheduled.flight.from} → ${myScheduled.flight.to}` : null;
   const focus = sel ? { id: sel.id, from: sel.from, to: sel.to } : null;
 
   return (
@@ -311,7 +344,12 @@ export function MapView() {
       </aside>
 
       <div className="map-box">
-        {noLivePositions && (
+        {ownUnseen ? (
+          <div className="map-warn" role="status">
+            <b>Live positions aren’t loading right now.</b> {ownUnseen} may be under way, but we can’t see where the plane is.
+            Your plane will appear here as soon as live data comes back.
+          </div>
+        ) : noLivePositions && (
           <div className="map-warn" role="status">
             <b>Live positions aren’t loading right now.</b> A friend’s flight may be in progress, but we can’t see where the plane is.
             Planes will appear here as soon as live data comes back.

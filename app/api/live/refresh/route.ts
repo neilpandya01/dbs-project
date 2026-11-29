@@ -1,10 +1,10 @@
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { callsignCandidates, flightWindow, inWindow, parseSightings, pickSighting, step, type FlightRow, type Sighting, type State } from "../../../../supabase/functions/_shared/tracker.ts";
+import { callsignCandidates, flightWindow, inWindow, parseSightings, pickCurrent, pickSighting, step, type FlightRow, type Sighting, type State } from "../../../../supabase/functions/_shared/tracker.ts";
 
 /**
- * "Where is my friends' plane right now?", answered on the spot. The Map calls this when it opens, so a friend
+ * "Where is my friends' plane right now?" (and yours, if you are on a flight), answered on the spot. The Map calls this when it opens, so a friend
  * who is already in the air shows at their real position straight away instead of waiting for the next
  * scheduled tracker run. For each friend flight that could be in the air, it asks adsb.fi once (by hex code, then
  * registration, then callsign) and, if the aircraft is flying, saves its position where the Map reads it.
@@ -31,27 +31,37 @@ export async function POST() {
 
   const { data: ships } = await db.from("friendships").select("requester,addressee").eq("status", "accepted").or(`requester.eq.${userId},addressee.eq.${userId}`);
   const friends = (ships ?? []).map((s) => (s.requester === userId ? s.addressee : s.requester) as string);
-  if (friends.length === 0) return NextResponse.json({ checked: 0, notes: [] });
 
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   const { data: rows } = await db
     .from("flights")
-    .select("id,user_id,flown_on,dep_time,flight_number,registration,from_airport,to_airport,dep_at,arr_at")
-    .in("user_id", friends)
-    .eq("hidden", false)
+    .select("id,user_id,flown_on,dep_time,flight_number,registration,from_airport,to_airport,dep_at,arr_at,hidden")
+    .in("user_id", [...friends, userId])
     .or("status.is.null,status.neq.cancelled")
     .gte("flown_on", day(now - 86_400_000))
     .lte("flown_on", day(now + 86_400_000));
-  const flights = (rows ?? []) as FlightRow[];
-  if (flights.length === 0) return NextResponse.json({ checked: 0, notes: [] });
+  // friends' flights never include hidden ones; your own are always followed
+  const all = ((rows ?? []) as (FlightRow & { hidden?: boolean })[]).filter((f) => f.user_id === userId || !f.hidden);
+  if (all.length === 0) return NextResponse.json({ checked: 0, notes: [] });
 
-  const codes = [...new Set(flights.flatMap((f) => [f.from_airport, f.to_airport]))];
+  const codes = [...new Set(all.flatMap((f) => [f.from_airport, f.to_airport]))];
   // elevation_ft arrives with a later migration; until it exists, ask without it and treat every field as unknown height
   let aps: { code: string; lat: number; lon: number; elevation_ft?: number | null }[] | null = (await db.from("airports").select("code,lat,lon,elevation_ft").in("code", codes)).data;
   if (!aps) aps = (await db.from("airports").select("code,lat,lon").in("code", codes)).data;
   const airports = new Map((aps ?? []).map((a) => [a.code, { lat: a.lat, lon: a.lon, elevFt: a.elevation_ft ?? null }]));
-  const { data: stored } = await db.from("live_positions").select("*").in("flight_id", flights.map((f) => f.id));
+  const { data: stored } = await db.from("live_positions").select("*").in("flight_id", all.map((f) => f.id));
   const known = new Map((stored ?? []).map((r) => [r.flight_id as string, r]));
+
+  // your own flights are followed one at a time: only the one you are on right now, and it goes first
+  const mine = all.filter((f) => f.user_id === userId).flatMap((f) => {
+    const from = airports.get(f.from_airport), to = airports.get(f.to_airport), r = known.get(f.id);
+    if (!from || !to) return [];
+    const t = flightWindow(f, from, to);
+    const state = { stage: (r?.stage ?? "waiting") as "waiting" | "airborne" | "landed", seenAt: r?.seen_at ? Date.parse(r.seen_at) : null };
+    return inWindow(now, t, state) ? [{ f, t, state }] : [];
+  });
+  const current = pickCurrent(mine, now)?.f;
+  const flights = [...(current ? [current] : []), ...all.filter((f) => f.user_id !== userId)];
 
   const notes: Note[] = [];
   let checked = 0, failed = 0; // failed = adsb.fi didn't answer properly

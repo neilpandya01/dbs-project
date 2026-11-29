@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { useFlights } from "@/lib/flightsStore";
 import { AIRPORTS, flightMiles } from "@/lib/core";
 import { fmtDate, fmtDuration, type Leg, type Trip } from "@/lib/itinerary";
@@ -16,8 +17,9 @@ const arrow = (
  * route, then flight number + aircraft, then date + times, then distance.
  * Anything that isn't known is left out rather than labelled "unknown".
  */
-export function LegRow({ leg, badge, extra, editable = true }: { leg: Leg; badge?: ReactNode; extra?: ReactNode; editable?: boolean }) {
+export function LegRow({ leg, badge, extra, editable = true, href }: { leg: Leg; badge?: ReactNode; extra?: ReactNode; editable?: boolean; href?: string }) {
   const { openEditor } = useFlights();
+  const router = useRouter();
   // everything the flight was saved with shows here, so the card matches the edit form
   const what = [leg.number, leg.airline, leg.aircraft, leg.registration].filter(Boolean).join(" · ");
   // times are always the clock at each airport: departs where it leaves, arrives where it lands
@@ -25,13 +27,17 @@ export function LegRow({ leg, badge, extra, editable = true }: { leg: Leg; badge
     ? leg.arrText ? `${leg.depText} – ${leg.arrText}${leg.nextDay ? " +1" : ""}` : leg.depText
     : leg.arrText ? `Arrives ${leg.arrText}` : null;
   const when = [fmtDate(leg.date), times, leg.seat && `Seat ${leg.seat}`].filter(Boolean).join(" · ");
-  const Row = editable ? "button" : "div";
+  // a flight with a live position opens on the map instead (where it is highlighted and pulled up)
+  const tappable = editable || !!href;
+  const Row = tappable ? "button" : "div";
   const { dep: _dep, arr: _arr, depText: _dt, arrText: _at, nextDay: _nd, ...flight } = leg;
   return (
     <div className="flight-row-wrap">
       <Row
-        className={`flight-row${editable ? " tap" : ""}`}
-        {...(editable ? { type: "button" as const, onClick: () => openEditor(flight), "aria-label": `Edit flight ${leg.number ?? `${leg.from} to ${leg.to}`}` } : {})}
+        className={`flight-row${tappable ? " tap" : ""}`}
+        {...(href
+          ? { type: "button" as const, onClick: () => router.push(href), "aria-label": `Show flight ${leg.number ?? `${leg.from} to ${leg.to}`} on the map` }
+          : editable ? { type: "button" as const, onClick: () => openEditor(flight), "aria-label": `Edit flight ${leg.number ?? `${leg.from} to ${leg.to}`}` } : {})}
       >
         <div className="grow">
           <div className={`route mono${leg.status === "cancelled" ? " cancelled" : ""}`}>{leg.from}{arrow}{leg.to}</div>
@@ -44,7 +50,7 @@ export function LegRow({ leg, badge, extra, editable = true }: { leg: Leg; badge
           {leg.status && <span className={`badge ${leg.status === "cancelled" ? "bad" : "warn"}`}>{leg.status === "cancelled" ? "Cancelled" : "Delayed"}</span>}
           {badge}
         </div>
-        {editable && <span className="row-chev" aria-hidden="true">›</span>}
+        {tappable && <span className="row-chev" aria-hidden="true">›</span>}
       </Row>
       {extra}
     </div>
@@ -52,10 +58,10 @@ export function LegRow({ leg, badge, extra, editable = true }: { leg: Leg; badge
 }
 
 /** A trip is one or more flights; several are shown together with the layover between them. */
-type Props = { badge?: (l: Leg) => ReactNode; extra?: (l: Leg) => ReactNode; editable?: boolean };
+type Props = { badge?: (l: Leg) => ReactNode; extra?: (l: Leg) => ReactNode; editable?: boolean; href?: (l: Leg) => string | undefined };
 
-export function TripGroup({ trip, badge, extra, editable }: { trip: Trip } & Props) {
-  if (trip.length === 1) return <LegRow leg={trip[0]} badge={badge?.(trip[0])} extra={extra?.(trip[0])} editable={editable} />;
+export function TripGroup({ trip, badge, extra, editable, href }: { trip: Trip } & Props) {
+  if (trip.length === 1) return <LegRow leg={trip[0]} badge={badge?.(trip[0])} extra={extra?.(trip[0])} editable={editable} href={href?.(trip[0])} />;
   return (
     <div className="trip">
       {trip.map((l, i) => (
@@ -68,7 +74,7 @@ export function TripGroup({ trip, badge, extra, editable }: { trip: Trip } & Pro
               </span>
             </div>
           )}
-          <LegRow leg={l} badge={badge?.(l)} extra={extra?.(l)} editable={editable} />
+          <LegRow leg={l} badge={badge?.(l)} extra={extra?.(l)} editable={editable} href={href?.(l)} />
         </div>
       ))}
     </div>

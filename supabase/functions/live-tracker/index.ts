@@ -1,6 +1,7 @@
 // Live flight tracker. Supabase cron calls this about once a minute; each run does a stretch of work and returns.
 //
-//   1. Find who has the map open (live_watchers). Track their friends' flights, only.
+//   1. Find who has the map open (live_watchers). Track their friends' flights, and each watcher's own current flight
+//      (only one of their own at a time).
 //   2. Flights whose window is open (30 min before scheduled departure until 2 hours after scheduled arrival) are
 //      all asked about in one ~2 second round-robin, one request to adsb.fi at a time: "waiting" while on the ground
 //      at the departure airport, "airborne" in flight, "landed" once on the ground near the destination.
@@ -8,7 +9,7 @@
 // With few flights each one is refreshed often; with many, the wait between refreshes grows on its own.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
-  T, callsignCandidates, flightWindow, inWindow, parseSightings, pickSighting, step,
+  T, callsignCandidates, flightWindow, inWindow, parseSightings, pickCurrent, pickSighting, step,
   type Airport, type FlightRow, type Sighting, type State,
 } from "../_shared/tracker.ts";
 
@@ -52,26 +53,24 @@ Deno.serve(async (req) => {
 
   const list = watching.join(",");
   const { data: ships } = await db.from("friendships").select("requester,addressee").eq("status", "accepted").or(`requester.in.(${list}),addressee.in.(${list})`);
-  // the flights to follow are the watchers' friends' (the map shows friends in the air, not your own flight)
+  // the flights to follow are the watchers' friends' (never hidden ones) and each watcher's own current flight
   const isWatcher = new Set(watching);
-  const users = new Set<string>();
+  const friendIds = new Set<string>();
   for (const s of ships ?? []) {
-    if (isWatcher.has(s.requester as string)) users.add(s.addressee as string);
-    if (isWatcher.has(s.addressee as string)) users.add(s.requester as string);
+    if (isWatcher.has(s.requester as string)) friendIds.add(s.addressee as string);
+    if (isWatcher.has(s.addressee as string)) friendIds.add(s.requester as string);
   }
-  if (users.size === 0) return Response.json({ watchers: watching.length, friendsWithFlights: 0 });
 
   // ---- 2. their flights that could be in the air around now ------------------------------------------
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   const { data: rows } = await db
     .from("flights")
-    .select("id,user_id,flown_on,dep_time,flight_number,registration,from_airport,to_airport,dep_at,arr_at")
-    .in("user_id", [...users])
-    .eq("hidden", false)
+    .select("id,user_id,flown_on,dep_time,flight_number,registration,from_airport,to_airport,dep_at,arr_at,hidden")
+    .in("user_id", [...new Set([...friendIds, ...watching])])
     .or("status.is.null,status.neq.cancelled")
     .gte("flown_on", day(startedAt - 86_400_000))
     .lte("flown_on", day(startedAt + 86_400_000));
-  const flights = (rows ?? []) as FlightRow[];
+  const flights = (rows ?? []) as (FlightRow & { hidden?: boolean })[];
   if (flights.length === 0) return Response.json({ watchers: watching.length, flights: 0 });
 
   const codes = [...new Set(flights.flatMap((f) => [f.from_airport, f.to_airport]))];
@@ -83,7 +82,8 @@ Deno.serve(async (req) => {
   const { data: stored } = await db.from("live_positions").select("*").in("flight_id", flights.map((f) => f.id));
   const known = new Map((stored ?? []).map((r) => [r.flight_id as string, r]));
 
-  const items: Item[] = [];
+  const friendItems: Item[] = [];
+  const ownCandidates = new Map<string, Item[]>(); // a watcher's own flights, by person
   for (const f of flights) {
     const from = airports.get(f.from_airport), to = airports.get(f.to_airport);
     if (!from || !to) continue;
@@ -93,7 +93,15 @@ Deno.serve(async (req) => {
       ? { stage: r.stage, hex: r.hex, lat: r.lat, lon: r.lon, altFt: r.alt_ft, speedKt: r.speed_kt, trackDeg: r.track_deg, onGround: r.on_ground, takeoffAt: r.takeoff_at ? Date.parse(r.takeoff_at) : null, seenAt: r.seen_at ? Date.parse(r.seen_at) : null }
       : { stage: "waiting" };
     if (!inWindow(startedAt, t, state)) continue;
-    items.push({ f, from, to, t, state, polledAt: r?.polled_at ? Date.parse(r.polled_at) : 0, callsigns: callsignCandidates(f.flight_number) });
+    const item: Item = { f, from, to, t, state, polledAt: r?.polled_at ? Date.parse(r.polled_at) : 0, callsigns: callsignCandidates(f.flight_number) };
+    if (friendIds.has(f.user_id) && !f.hidden) friendItems.push(item);
+    else if (isWatcher.has(f.user_id)) ownCandidates.set(f.user_id, [...(ownCandidates.get(f.user_id) ?? []), item]);
+  }
+  // your own flights: only the one you are on right now (a flight already followed as a friend's needs no second pick)
+  const items: Item[] = [...friendItems];
+  for (const [, mine] of ownCandidates) {
+    const chosen = pickCurrent(mine, startedAt);
+    if (chosen) items.push(chosen);
   }
 
   // ---- 3. the round-robin ------------------------------------------------------------------------------

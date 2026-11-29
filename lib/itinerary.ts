@@ -10,7 +10,7 @@ export type Trip = Leg[];
 const HOUR = 3_600_000;
 export const LAYOVER_HOURS = 6;
 
-function parseTime(t: string): [number, number] | null {
+export function parseTime(t: string): [number, number] | null {
   const m = /(\d+):(\d+)\s*(AM|PM)/i.exec(t);
   if (!m) return null;
   let h = Number(m[1]) % 12;
@@ -85,8 +85,8 @@ export const tripEnd = (t: Trip) => arrOf(t[t.length - 1]);
  */
 export function splitFlights(flights: Flight[], now: Date, daysAhead = 1) {
   const legs = flights.map(toLeg);
-  const landed = legs.filter((l) => arrOf(l) < now);
-  const pending = groupTrips(legs.filter((l) => arrOf(l) >= now));
+  const landed = legs.filter((l) => hasFinished(l, now));
+  const pending = groupTrips(legs.filter((l) => !hasFinished(l, now)));
 
   const cutoff = new Date(now);
   cutoff.setHours(0, 0, 0, 0);
@@ -121,7 +121,17 @@ export function fmtDate(iso: string) {
   return new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
+/**
+ * A flight stays in "Flying soon" for this long after its scheduled arrival, then becomes a previous flight. The same 2 hours
+ * the live tracker keeps following a flight after its scheduled arrival (T.TAIL_MS in supabase/functions/_shared/tracker.ts),
+ * so a plane that is late, or still on the map, isn't filed away while it can still be seen.
+ */
+export const FINISHED_AFTER_HOURS = 2;
+
+/** Is the flight over: its scheduled arrival plus the grace period has passed? Until then we can't tell if it landed, is late, or is early. */
+export const hasFinished = (l: Leg, now: Date) => arrOf(l).getTime() + FINISHED_AFTER_HOURS * HOUR < now.getTime();
+
 /** Has this flight already landed? Flights with no known time count as past once their day is over. */
 export function isPast(f: Flight, now: Date) {
-  return arrOf(toLeg(f)) < now;
+  return hasFinished(toLeg(f), now);
 }

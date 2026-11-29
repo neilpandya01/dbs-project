@@ -1,6 +1,6 @@
 "use client";
 
-import type { Trip } from "@/lib/itinerary";
+import { arrOf, type Trip } from "@/lib/itinerary";
 import { AIRPORTS } from "@/lib/core";
 import { livePhase, phaseLabel, routeProgress } from "@/lib/liveDisplay";
 import { useLivePositions } from "@/lib/livePositions";
@@ -31,9 +31,12 @@ export function FlyingSoon({ trips, editable }: { trips: Trip[]; now?: Date; edi
           key={t[0].id}
           trip={t}
           editable={editable}
+          href={(l) => (phaseOf(l)?.phase ? `/map?flight=${l.id}` : undefined)} // live: tap to see it on the map
           badge={(l) => {
             const live = phaseOf(l);
-            return live?.phase ? <span className="badge good">{phaseLabel(live.phase, live.p)}</span> : undefined;
+            if (live?.phase) return <span className="badge good">{phaseLabel(live.phase, live.p)}</span>;
+            // scheduled arrival has passed but the flight is still listed (a grace period): we can't tell if it landed, is early or late
+            return arrOf(l).getTime() < Date.now() ? <span className="badge">Past scheduled arrival</span> : undefined;
           }}
           extra={(l) => {
             const live = phaseOf(l);

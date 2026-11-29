@@ -143,6 +143,15 @@ export function inWindow(now: number, t: { dep: number; arr: number }, state: Pi
   return true;
 }
 
+/**
+ * Your own flights are tracked one at a time: of the flights that are inside their tracking window, the one to follow.
+ * A flight already seen in the air wins; otherwise the one whose scheduled departure is closest to now.
+ */
+export function pickCurrent<I extends { t: { dep: number }; state: Pick<State, "stage"> }>(items: I[], now: number): I | undefined {
+  const rank = (i: I) => (i.state.stage === "airborne" ? 0 : 1);
+  return [...items].sort((a, b) => rank(a) - rank(b) || Math.abs(a.t.dep - now) - Math.abs(b.t.dep - now))[0];
+}
+
 /** "UA 2679" -> "UAL2679". Null when the airline isn't known. */
 export function callsignFor(number: string | null) {
   const m = /^([A-Z0-9]{2})\s*(\d{1,4})[A-Z]?$/.exec((number ?? "").toUpperCase().trim());

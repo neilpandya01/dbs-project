@@ -5,6 +5,7 @@ import { AirportPicker } from "./AirportPicker";
 import { Sheet } from "./Sheet";
 import { AIRPORTS, airlineFor, type Flight } from "@/lib/core";
 import { canonicalAirline, matchAirline } from "@/lib/airlines";
+import { describeFlight, overlappingFlight } from "@/lib/overlap";
 import { AirlinePicker } from "./AirlinePicker";
 import { fetchLookupStatus, formatFlightNumber, lookupFlight, lookupFlightNumber } from "@/lib/flightLookup";
 import { AircraftPicker } from "./AircraftPicker";
@@ -163,9 +164,7 @@ export function FlightForm({
     if (!date) return setError("Pick a date.");
     if (!from || !to) return setError("Choose where the flight left from and where it landed.");
     if (from === to) return setError("The two airports need to be different.");
-    setBusy(true);
-    setError(null);
-    const err = await onSave({
+    const details: Omit<Flight, "id"> = {
       date,
       time: time ? from24(time) : undefined,
       arrTime: arrTime ? from24(arrTime) : undefined,
@@ -181,7 +180,13 @@ export function FlightForm({
       ...exact,
       hidden,
       status,
-    });
+    };
+    // you can only be on one flight at a time (times are compared as real moments, so time zones are handled)
+    const clash = overlappingFlight({ ...details, id: flight?.id ?? "new" }, knownFlights);
+    if (clash) return setError(`This overlaps your ${describeFlight(clash)}. You can only be on one flight at a time. Check the times and date.`);
+    setBusy(true);
+    setError(null);
+    const err = await onSave(details);
     if (err) { setError(err); setBusy(false); }
   };
 
