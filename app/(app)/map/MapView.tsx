@@ -247,10 +247,11 @@ export function MapView() {
     }
     return out;
   })();
+  // your own plane wears your picture and colour, like a friend's
   const planes: MapPlane[] = visible
     .filter((i) => i.live)
     .map((i) => ({
-      id: i.id, label: i.owner.split(" ")[0], name: i.owner, color: i.color, photo: i.photo, from: i.from, to: i.to, progress: i.live!.progress,
+      id: i.id, label: i.owner.split(" ")[0], name: i.face.name || i.owner, color: i.kind === "mine" ? i.face.color : i.color, photo: i.photo, from: i.from, to: i.to, progress: i.live!.progress,
       pos: [i.live!.real.lon, i.live!.real.lat] as [number, number],
       heading: bearing([i.live!.real.lon, i.live!.real.lat], AIRPORTS[i.to].lngLat),
     }));

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { greatCircleLine, linePoint, type LngLat } from "@/lib/geo";
@@ -130,11 +130,13 @@ export function FlightMap({ routes, planes = [], selectedPlane, onSelectPlane, a
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
+  const [mapReady, setMapReady] = useState(false); // the map has loaded: a route chosen before that (a link from the profile) is zoomed to now
+  const focused = useRef<string | null>(null); // the route already zoomed to, so it isn't zoomed to twice
   /** one marker per plane, kept between updates and moved to each new reported position */
   type PlaneMarker = { marker: maplibregl.Marker; node: HTMLButtonElement; key: string; from: LngLat; to: LngLat; cur: LngLat; t0: number };
   const planeMarkers = useRef(new Map<string, PlaneMarker>());
-  const latest = useRef({ routes, planes, selectedPlane, onSelectPlane, airports, onSelectAirport });
-  latest.current = { routes, planes, selectedPlane, onSelectPlane, airports, onSelectAirport };
+  const latest = useRef({ routes, planes, selectedPlane, onSelectPlane, airports, onSelectAirport, focus });
+  latest.current = { routes, planes, selectedPlane, onSelectPlane, airports, onSelectAirport, focus };
 
   const drawRoutes = () => {
     const m = map.current;
@@ -211,6 +213,21 @@ export function FlightMap({ routes, planes = [], selectedPlane, onSelectPlane, a
     }
     for (const [id, pm] of planeMarkers.current) if (!keep.has(id)) { pm.marker.remove(); planeMarkers.current.delete(id); }
     drawRoutes(); // the route lines start at the plane, so they follow its new position
+  };
+
+  /** Zoom to one route, leaving room for the details card that opens over the bottom of the map. */
+  const fitFocus = (m: maplibregl.Map, f: { id: string; from: string; to: string }, duration: number) => {
+    focused.current = f.id;
+    // use the unwrapped line so routes crossing the antimeridian fit the short way round
+    const line = routeLine(f.from, f.to);
+    const bounds = line.reduce((bb, pt) => bb.extend(pt), new maplibregl.LngLatBounds(line[0], line[0]));
+    const mobile = window.innerWidth <= 860;
+    // keep the route clear of the details card: measure how tall it actually is (it is rendered in the same commit)
+    const card = m.getContainer().parentElement?.querySelector<HTMLElement>(".detail-card");
+    const box = m.getContainer().clientHeight;
+    // never reserve so much that the route is squeezed out: leave at least a third of the map for it
+    const bottom = Math.min((card ? card.offsetHeight : mobile ? 170 : 120) + 40, Math.max(60, box * 0.55));
+    m.fitBounds(bounds, { padding: { top: mobile ? 90 : 70, bottom, left: mobile ? 40 : 60, right: mobile ? 40 : 70 }, duration, maxZoom: 5 });
   };
 
   // create the map once
@@ -385,11 +402,15 @@ export function FlightMap({ routes, planes = [], selectedPlane, onSelectPlane, a
     // fit all routes on first load
     m.once("load", () => {
       const pts = latest.current.routes.flatMap((r) => [AIRPORTS[r.from].lngLat, AIRPORTS[r.to].lngLat]);
-      if (pts.length > 1) {
+      if (latest.current.focus) {
+        // a flight was already chosen (opened from a link): go straight to it instead of showing everything first
+        fitFocus(m, latest.current.focus, 0);
+      } else if (pts.length > 1) {
         const bounds = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
         m.fitBounds(bounds, { padding: 50, duration: 0, maxZoom: 4 });
       }
       drawMarkers();
+      setMapReady(true);
     });
 
     return () => {
@@ -409,17 +430,11 @@ export function FlightMap({ routes, planes = [], selectedPlane, onSelectPlane, a
 
   useEffect(() => {
     const m = map.current;
-    if (!m || !focus) return;
-    // use the unwrapped line so routes crossing the antimeridian fit the short way round
-    const line = routeLine(focus.from, focus.to);
-    const bounds = line.reduce((bb, pt) => bb.extend(pt), new maplibregl.LngLatBounds(line[0], line[0]));
-    const mobile = window.innerWidth <= 860;
-    // keep the route clear of the details card: measure how tall it actually is (it is rendered in the same commit)
-    const card = m.getContainer().parentElement?.querySelector<HTMLElement>(".detail-card");
-    const bottom = (card ? card.offsetHeight : mobile ? 170 : 120) + 40;
-    m.fitBounds(bounds, { padding: { top: mobile ? 90 : 70, bottom, left: mobile ? 40 : 60, right: mobile ? 40 : 70 }, duration: 800, maxZoom: 5 });
+    if (!m || !mapReady) return;
+    if (!focus) { focused.current = null; return; } // closed: choosing the same flight again zooms again
+    if (focused.current !== focus.id) fitFocus(m, focus, 800);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focus?.id]);
+  }, [focus?.id, mapReady]);
 
   return <div ref={el} className={className ?? "map-canvas"} role="application" aria-label="Flight map" />;
 }
