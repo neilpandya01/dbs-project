@@ -231,17 +231,15 @@ export function MapView() {
         out.push({ id: i.id, from: i.from, to: i.to, color: i.color, highlight: k === selKey });
       } else {
         // a friend's dotted "where it's headed" line only shows once you tap that flight; otherwise their orange lines
-        // would run alongside your own blue routes. A plane still at its departure airport has no solid line at all.
+        // would run alongside your own blue routes.
         const isSel = i.id === selected;
-        if (i.live?.phase === "departure" && !isSel && i.kind === "friend") continue;
+        if (i.live?.phase === "departure") continue; // at the gate: no route to draw yet
         out.push({
           hideAhead: i.kind === "friend" && !isSel, // your own flight always shows where it is headed
           id: i.id, from: i.from, to: i.to, color: i.color, highlight: isSel,
-          // in flight: solid to the plane, dotted onward. On the ground at the departure airport: only the dotted line
-          // onward from where the plane is (it hasn't gone anywhere yet). Nothing at all once it has arrived.
+          // in flight: solid to the plane, dotted onward. On the ground (at the gate, or after landing) there is no route to draw.
           progress: i.live?.phase === "airborne" ? i.live.progress : undefined,
           pos: i.live ? ([i.live.real.lon, i.live.real.lat] as [number, number]) : undefined,
-          aheadOnly: i.live?.phase === "departure",
         });
       }
     }
@@ -296,7 +294,8 @@ export function MapView() {
   // stays in "Flying soon" with no status, and no plane is drawn. Only when live tracking itself is down does the map say so.
   const myScheduled = useMemo(() => liveFlight(flights.filter((f) => f.status !== "cancelled" && AIRPORTS[f.from] && AIRPORTS[f.to]), now), [flights, now]);
   const ownUnseen = trackingDown && myScheduled && !myLive ? `${myScheduled.flight.number ?? "Your flight"} · ${myScheduled.flight.from} → ${myScheduled.flight.to}` : null;
-  const focus = sel ? { id: sel.id, from: sel.from, to: sel.to } : null;
+  // a plane on the ground (at the gate, taxiing out, landed, taxiing in) is shown at its airport; only a plane in the air shows the whole route
+  const focus = sel ? { id: sel.id, from: sel.from, to: sel.to, airport: sel.live?.phase === "arrival" ? sel.to : sel.live?.phase === "departure" ? sel.from : undefined } : null;
 
   return (
     <div className="map-layout">

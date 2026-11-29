@@ -121,7 +121,7 @@ type Props = {
   airports?: MapAirport[];
   onSelectAirport?: (code: string) => void;
   /** Zoom to this route when `id` changes (not on every re-render, so the viewer's own zoom is left alone). */
-  focus?: { id: string; from: string; to: string } | null;
+  focus?: { id: string; from: string; to: string; /** Zoom into this airport instead of showing the whole route (a plane on the ground at it). */ airport?: string } | null;
   interactive?: boolean;
   className?: string;
 };
@@ -218,19 +218,27 @@ export function FlightMap({ routes, planes = [], selectedPlane, onSelectPlane, a
     drawRoutes(); // the route lines start at the plane, so they follow its new position
   };
 
-  /** Zoom to one route, leaving room for the details card that opens over the bottom of the map. */
-  const fitFocus = (m: maplibregl.Map, f: { id: string; from: string; to: string }, duration: number) => {
-    focused.current = f.id;
-    // use the unwrapped line so routes crossing the antimeridian fit the short way round
-    const line = routeLine(f.from, f.to);
-    const bounds = line.reduce((bb, pt) => bb.extend(pt), new maplibregl.LngLatBounds(line[0], line[0]));
+  const focusKey = (f: { id: string; airport?: string }) => `${f.id}:${f.airport ?? "route"}`;
+  /** Zoom to one route (or, for a plane on the ground, to its airport), leaving room for the details card that opens over the bottom of the map. */
+  const fitFocus = (m: maplibregl.Map, f: { id: string; from: string; to: string; airport?: string }, duration: number) => {
+    focused.current = focusKey(f);
+    let bounds: maplibregl.LngLatBounds;
+    if (f.airport && AIRPORTS[f.airport]) {
+      // on the ground: just the airport and its surroundings, not the whole route
+      const [lon, lat] = AIRPORTS[f.airport].lngLat;
+      bounds = new maplibregl.LngLatBounds([lon - 0.05, lat - 0.035], [lon + 0.05, lat + 0.035]);
+    } else {
+      // use the unwrapped line so routes crossing the antimeridian fit the short way round
+      const line = routeLine(f.from, f.to);
+      bounds = line.reduce((bb, pt) => bb.extend(pt), new maplibregl.LngLatBounds(line[0], line[0]));
+    }
     const mobile = window.innerWidth <= 860;
-    // keep the route clear of the details card: measure how tall it actually is (it is rendered in the same commit)
+    // keep the view clear of the details card: measure how tall it actually is (it is rendered in the same commit)
     const card = m.getContainer().parentElement?.querySelector<HTMLElement>(".detail-card");
     const box = m.getContainer().clientHeight;
     // never reserve so much that the route is squeezed out: leave at least a third of the map for it
     const bottom = Math.min((card ? card.offsetHeight : mobile ? 170 : 120) + 40, Math.max(60, box * 0.55));
-    m.fitBounds(bounds, { padding: { top: mobile ? 90 : 70, bottom, left: mobile ? 40 : 60, right: mobile ? 40 : 70 }, duration, maxZoom: 5 });
+    m.fitBounds(bounds, { padding: { top: mobile ? 90 : 70, bottom, left: mobile ? 40 : 60, right: mobile ? 40 : 70 }, duration, maxZoom: f.airport ? 14 : 5 });
   };
 
   // create the map once
@@ -435,9 +443,9 @@ export function FlightMap({ routes, planes = [], selectedPlane, onSelectPlane, a
     const m = map.current;
     if (!m || !mapReady) return;
     if (!focus) { focused.current = null; return; } // closed: choosing the same flight again zooms again
-    if (focused.current !== focus.id) fitFocus(m, focus, 800);
+    if (focused.current !== focusKey(focus)) fitFocus(m, focus, 800);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focus?.id, mapReady]);
+  }, [focus?.id, focus?.airport, mapReady]);
 
   return <div ref={el} className={className ?? "map-canvas"} role="application" aria-label="Flight map" />;
 }
