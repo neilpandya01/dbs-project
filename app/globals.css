@@ -631,7 +631,7 @@ button.tag-btn:hover { filter: brightness(.95); }
 /* photos and attaching them */
 .photos { display: grid; gap: 6px; margin-top: 10px; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
 .photos.large { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
-.photos .photo-btn { display: block; padding: 0; border: 0; cursor: zoom-in; width: 100%; border-radius: 12px; overflow: hidden; background: var(--surface-2); aspect-ratio: 4 / 3; }
+.photos .photo-btn { display: block; padding: 0; border: 0; cursor: pointer; width: 100%; border-radius: 12px; overflow: hidden; background: var(--surface-2); aspect-ratio: 4 / 3; }
 .photos.large .photo-btn { aspect-ratio: auto; max-height: 420px; }
 .photo-pending { aspect-ratio: 4 / 3; min-height: 80px; background: var(--surface-2); border-radius: 12px; }
 .photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -649,7 +649,7 @@ button.tag-btn:hover { filter: brightness(.95); }
 .airport-filter-on { margin-bottom: 8px; }
 
 /* photo viewer: shows a thread or comment photo large, in the app */
-.lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(6, 14, 30, .88); display: grid; place-items: center; padding: 56px 16px; cursor: zoom-out; }
+.lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(6, 14, 30, .88); display: grid; place-items: center; padding: 56px 16px; cursor: pointer; }
 .lightbox > img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 10px; cursor: default; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
 .lightbox-btn { position: absolute; border: 0; cursor: pointer; color: #fff; background: rgba(255,255,255,.16); width: 42px; height: 42px; border-radius: 50%; font-size: 22px; line-height: 1; display: grid; place-items: center; }
 .lightbox-btn:hover { background: rgba(255,255,255,.3); }
@@ -730,11 +730,26 @@ a, button, .tab, .dock a { touch-action: manipulation; }
 .detail-updated { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
 .ago.stale { color: var(--warn); }
 
+/* wide screens: the card is a slim strip along the bottom (route on the left, stats in one row) instead of a tall box */
+@media (min-width: 861px) {
+  .map-overlay.detail-card { max-width: 860px; padding-right: 60px; display: grid; grid-template-columns: minmax(190px, 240px) 1fr; column-gap: 16px; align-items: center; }
+  .detail-card .detail-head > .icon-btn { position: absolute; top: 10px; right: 10px; }
+  .detail-card .detail-stats, .detail-card .detail-rows { margin-top: 0; }
+  .detail-card .detail-stats { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+  .detail-card .detail-updated { grid-column: 1 / -1; margin-top: 8px; }
+}
+
 @media (max-width: 860px) {
   /* the detail card becomes a bottom sheet on the map, replacing the list sheet while it's open */
   .map-overlay.detail-card { left: 0; right: 0; bottom: 0; max-width: none; border-radius: 24px 24px 0 0; border-width: 1px 0 0; box-shadow: 0 -8px 30px rgba(0, 0, 0, .25); z-index: 8; }
   .detail-grab { display: block; width: 44px; height: 5px; border-radius: 99px; background: var(--border); margin: -4px auto 10px; }
   .map-layout:has(.detail-card) .map-panel { display: none; }
+  /* compact tiles so the sheet covers as little of the map as possible */
+  .detail-card { padding: 10px 14px 12px; }
+  .detail-card .detail-stats { grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 8px; }
+  .detail-card .detail-stats > div { padding: 5px 10px; }
+  .detail-card .detail-stats b { font-size: 14px; line-height: 1.25; }
+  .detail-card .detail-stats span { font-size: 11.5px; }
 }
 
 /* ---------- @mentions ---------- */

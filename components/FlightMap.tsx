@@ -414,7 +414,10 @@ export function FlightMap({ routes, planes = [], selectedPlane, onSelectPlane, a
     const line = routeLine(focus.from, focus.to);
     const bounds = line.reduce((bb, pt) => bb.extend(pt), new maplibregl.LngLatBounds(line[0], line[0]));
     const mobile = window.innerWidth <= 860;
-    m.fitBounds(bounds, { padding: { top: 70, bottom: mobile ? 190 : 150, left: 50, right: 50 }, duration: 800, maxZoom: 5 });
+    // keep the route clear of the details card: measure how tall it actually is (it is rendered in the same commit)
+    const card = m.getContainer().parentElement?.querySelector<HTMLElement>(".detail-card");
+    const bottom = (card ? card.offsetHeight : mobile ? 170 : 120) + 40;
+    m.fitBounds(bounds, { padding: { top: mobile ? 90 : 70, bottom, left: mobile ? 40 : 60, right: mobile ? 40 : 70 }, duration: 800, maxZoom: 5 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus?.id]);
 

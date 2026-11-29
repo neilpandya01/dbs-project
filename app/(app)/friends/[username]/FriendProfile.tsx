@@ -64,7 +64,7 @@ export function FriendProfile({ username }: { username: string }) {
         heroActions={
           <>
             <span className="hero-btn static">✓ Friends</span>
-            <button className="hero-btn danger" onClick={() => { setRemoveError(null); setConfirming(true); }}>Remove<span className="hide-sm"> friend</span></button>
+            <button className="hero-btn danger" onClick={() => { setRemoveError(null); setConfirming(true); }}><span>Remove<span className="hide-sm"> friend</span></span></button>
           </>
         }
       />
