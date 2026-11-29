@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { AirportPicker } from "./AirportPicker";
 import { Sheet } from "./Sheet";
 import { AIRPORTS, airlineFor, type Flight } from "@/lib/core";
+import { canonicalAirline, matchAirline } from "@/lib/airlines";
+import { AirlinePicker } from "./AirlinePicker";
 import { fetchLookupStatus, formatFlightNumber, lookupFlight, lookupFlightNumber } from "@/lib/flightLookup";
 import { AircraftPicker } from "./AircraftPicker";
 import { canonicalAircraft } from "@/lib/aircraft";
@@ -62,7 +64,7 @@ export function FlightForm({
   const [arrTime, setArrTime] = useState(shown?.arrText ? to24(shown.arrText) : "");
   const [from, setFrom] = useState(flight?.from ?? "");
   const [to, setTo] = useState(flight?.to ?? "");
-  const [airline, setAirline] = useState(flight?.airline ?? "");
+  const [airline, setAirline] = useState(canonicalAirline(flight?.airline) ?? "");
   const [aircraft, setAircraft] = useState(flight?.aircraft ?? "");
   const [registration, setRegistration] = useState(flight?.registration ?? "");
   const [seat, setSeat] = useState(flight?.seat ?? "");
@@ -116,7 +118,7 @@ export function FlightForm({
   /** Fill the form with one flight the lookup found. */
   const apply = (f: LookupFlight) => {
     setNumber(formatFlightNumber(f.number));
-    setAirline(f.airline ?? airlineFor(f.number) ?? "");
+    setAirline(matchAirline(f.airline, f.number) ?? "");
     setAircraft(canonicalAircraft(f.aircraft) ?? "");
     setRegistration(f.registration ?? "");
     setTime(f.depTime ? to24(f.depTime) : "");
@@ -283,23 +285,19 @@ export function FlightForm({
             <input className="input" type="time" value={arrTime} onChange={(e) => { setArrTime(e.target.value); setExact(null); }} />
           </label>
           <label>
-            <span>Airline <small>optional</small></span>
-            <input className="input" value={airline} onChange={(e) => setAirline(e.target.value)} maxLength={60} autoComplete="off" />
-          </label>
-        </div>
-
-        <AircraftPicker value={aircraft} onPick={setAircraft} />
-
-        <div className="form-row">
-          <label>
-            <span>Registration <small>optional</small></span>
-            <input className="input mono" value={registration} onChange={(e) => setRegistration(e.target.value)} maxLength={12} autoCapitalize="characters" autoComplete="off" spellCheck={false} />
-          </label>
-          <label>
             <span>Seat <small>optional</small></span>
             <input className="input mono" value={seat} onChange={(e) => setSeat(e.target.value)} maxLength={8} autoCapitalize="characters" autoComplete="off" />
           </label>
         </div>
+
+        <AirlinePicker value={airline} onPick={setAirline} />
+
+        <AircraftPicker value={aircraft} onPick={setAircraft} />
+
+        <label>
+          <span>Registration <small>optional</small></span>
+          <input className="input mono" value={registration} onChange={(e) => setRegistration(e.target.value)} maxLength={12} autoCapitalize="characters" autoComplete="off" spellCheck={false} />
+        </label>
 
         <label>
           <span>Notes <small>optional · {notes.length}/500</small></span>

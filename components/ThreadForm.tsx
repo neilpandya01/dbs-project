@@ -39,13 +39,13 @@ export function ThreadForm({ thread, onClose, onSave }: { thread: Thread | null;
         </label>
         <label>
           <span>Description <small>{body.length}/{BODY_MAX}</small></span>
-          <MentionTextarea rows={5} value={body} onChange={setBody} maxLength={BODY_MAX} required ariaLabel="Description" placeholder="What’s happening? Where, and when? Type @ to mention someone." people={friendsOnly ? friends.map((f) => ({ username: f.username, name: f.name })) : null} />
+          <MentionTextarea rows={5} value={body} onChange={setBody} maxLength={BODY_MAX} required ariaLabel="Description" placeholder="What’s happening? Type @ to tag someone" people={friendsOnly ? friends.map((f) => ({ username: f.username, name: f.name })) : null} />
         </label>
         <ImageAttach kept={kept} onKeptChange={setKept} files={files} onFilesChange={setFiles} max={MAX_THREAD_IMAGES} />
         <AirportTags value={airports} onChange={setAirports} />
-        <label className="check-row">
+        <label className="check-row with-hint">
           <input type="checkbox" checked={friendsOnly} onChange={(e) => setFriendsOnly(e.target.checked)} />
-          <span>Friends only <small className="muted">· only you and your friends can see this thread, so only your friends can be @mentioned</small></span>
+          <span>Friends only<small>Only you and your friends can see this</small></span>
         </label>
         {error && <p className="msg err" role="alert">{error}</p>}
         <div className="form-actions">

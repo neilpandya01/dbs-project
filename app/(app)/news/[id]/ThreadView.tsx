@@ -214,7 +214,7 @@ export function ThreadView({ id }: { id: string }) {
       <h2 className="sec">{thread.comment_count === 1 ? "1 comment" : `${thread.comment_count} comments`}</h2>
 
       <form className="comment-form" onSubmit={reply}>
-        <MentionTextarea rows={3} value={text} onChange={setText} maxLength={COMMENT_MAX} placeholder={thread.friends_only ? "Add a comment… (@ mentions the author or friends you share)" : "Add a comment… (type @ to mention someone)"} ariaLabel="Add a comment" people={mentionPeople} />
+        <MentionTextarea rows={3} value={text} onChange={setText} maxLength={COMMENT_MAX} placeholder="Add a comment… Type @ to tag someone" ariaLabel="Add a comment" people={mentionPeople} />
         <ImageAttach kept={[]} onKeptChange={() => {}} files={files} onFilesChange={setFiles} max={MAX_COMMENT_IMAGES} />
         <div className="comment-form-row">
           <small className="muted">{text.length}/{COMMENT_MAX}</small>

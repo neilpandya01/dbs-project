@@ -1,4 +1,5 @@
 import { distanceMiles, type LngLat } from "./geo";
+import { airlineByNumber } from "./airlines";
 
 export type Airport = {
   code: string;
@@ -48,17 +49,8 @@ export type Flight = {
   status?: "delayed" | "cancelled";
 };
 
-/** Airline name from a flight number's 2-letter prefix (a small starter list; unknown prefixes show no airline). */
-export const CARRIERS: Record<string, string> = {
-  UA: "United", AA: "American", DL: "Delta", BA: "British Airways", AS: "Alaska",
-  WN: "Southwest", AC: "Air Canada", AF: "Air France", B6: "JetBlue", LH: "Lufthansa",
-  KL: "KLM", EK: "Emirates", QR: "Qatar Airways", SQ: "Singapore Airlines", NH: "ANA",
-  JL: "Japan Airlines", QF: "Qantas", VS: "Virgin Atlantic", IB: "Iberia", AZ: "ITA Airways",
-  TK: "Turkish Airlines", LX: "SWISS", OS: "Austrian", SK: "SAS", AY: "Finnair",
-  F9: "Frontier", NK: "Spirit", HA: "Hawaiian", G4: "Allegiant", SY: "Sun Country",
-};
-
-export const airlineFor = (number?: string) => (number ? CARRIERS[number.slice(0, 2).toUpperCase()] : undefined);
+/** Airline name from a flight number's airline code ("UA 2826" -> "United Airlines"); unknown codes show no airline. */
+export const airlineFor = (number?: string) => airlineByNumber(number);
 
 const point = (code: string): LngLat | null => AIRPORTS[code]?.lngLat ?? null;
 
